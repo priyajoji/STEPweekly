@@ -1,0 +1,106 @@
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.Collectors;
+
+class PageViewEvent {
+    String url;
+    String userId;
+    String source;
+
+    public PageViewEvent(String url, String userId, String source) {
+        this.url = url;
+        this.userId = userId;
+        this.source = source;
+    }
+}
+
+public class prob5{
+
+    // Page -> total visit count
+    private final ConcurrentHashMap<String, AtomicInteger> pageViews = new ConcurrentHashMap<>();
+
+    // Page -> set of unique users
+    private final ConcurrentHashMap<String, ConcurrentSkipListSet<String>> uniqueVisitors = new ConcurrentHashMap<>();
+
+    // Traffic source -> count
+    private final ConcurrentHashMap<String, AtomicInteger> trafficSources = new ConcurrentHashMap<>();
+
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+
+    public RealTimeAnalytics() {
+        // Update dashboard every 5 seconds
+        scheduler.scheduleAtFixedRate(this::printDashboard, 5, 5, TimeUnit.SECONDS);
+    }
+
+    // Process a single page view event
+    public void processEvent(PageViewEvent event) {
+        // Increment total page views
+        pageViews.computeIfAbsent(event.url, k -> new AtomicInteger(0)).incrementAndGet();
+
+        // Track unique visitors
+        uniqueVisitors.computeIfAbsent(event.url, k -> new ConcurrentSkipListSet<>()).add(event.userId);
+
+        // Track traffic source
+        trafficSources.computeIfAbsent(event.source, k -> new AtomicInteger(0)).incrementAndGet();
+    }
+
+    // Generate top N pages by views
+    private List<String> getTopPages(int topN) {
+        return pageViews.entrySet().stream()
+                .sorted((a, b) -> b.getValue().get() - a.getValue().get())
+                .limit(topN)
+                .map(entry -> {
+                    String url = entry.getKey();
+                    int views = entry.getValue().get();
+                    int unique = uniqueVisitors.getOrDefault(url, new ConcurrentSkipListSet<>()).size();
+                    return String.format("%s - %d views (%d unique)", url, views, unique);
+                })
+                .collect(Collectors.toList());
+    }
+
+    // Generate traffic source percentages
+    private Map<String, String> getTrafficSourcePercentages() {
+        int total = trafficSources.values().stream().mapToInt(AtomicInteger::get).sum();
+        Map<String, String> percentages = new HashMap<>();
+        trafficSources.forEach((source, count) -> {
+            double pct = total > 0 ? (count.get() * 100.0 / total) : 0;
+            percentages.put(source, String.format("%.0f%%", pct));
+        });
+        return percentages;
+    }
+
+    // Print the dashboard
+    private void printDashboard() {
+        System.out.println("\n=== Real-Time Analytics Dashboard ===");
+
+        System.out.println("Top Pages:");
+        List<String> topPages = getTopPages(10);
+        for (int i = 0; i < topPages.size(); i++) {
+            System.out.println((i + 1) + ". " + topPages.get(i));
+        }
+
+        System.out.println("\nTraffic Sources:");
+        getTrafficSourcePercentages().forEach((source, pct) -> System.out.println(source + ": " + pct));
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        RealTimeAnalytics analytics = new RealTimeAnalytics();
+
+        // Simulate incoming page views
+        Random rand = new Random();
+        String[] urls = {"/article/breaking-news", "/sports/championship", "/tech/ai-update"};
+        String[] sources = {"Google", "Facebook", "Direct", "Twitter"};
+
+        for (int i = 0; i < 500; i++) {
+            String url = urls[rand.nextInt(urls.length)];
+            String source = sources[rand.nextInt(sources.length)];
+            String userId = "user_" + rand.nextInt(1000);
+            analytics.processEvent(new PageViewEvent(url, userId, source));
+            Thread.sleep(2); // simulate high-throughput
+        }
+
+        // Keep program alive for dashboard updates
+        Thread.sleep(15000);
+        analytics.scheduler.shutdown();
+    }
+}

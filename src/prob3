@@ -1,0 +1,108 @@
+import java.util.*;
+import java.util.concurrent.*;
+
+class DNSEntry {
+    String domain;
+    String ipAddress;
+    long expiryTime; // epoch millis
+
+    public DNSEntry(String domain, String ipAddress, long ttlSeconds) {
+        this.domain = domain;
+        this.ipAddress = ipAddress;
+        this.expiryTime = System.currentTimeMillis() + ttlSeconds * 1000;
+    }
+
+    public boolean isExpired() {
+        return System.currentTimeMillis() > expiryTime;
+    }
+}
+
+public class prob3 {
+
+    private final int capacity;
+    private final LinkedHashMap<String, DNSEntry> cache;
+
+    private long hits = 0;
+    private long misses = 0;
+    private long totalLookupTime = 0;
+
+    // Background executor for cleaning expired entries
+    private final ScheduledExecutorService cleaner = Executors.newSingleThreadScheduledExecutor();
+
+    public DNSCache(int capacity) {
+        this.capacity = capacity;
+
+        // accessOrder=true for LRU eviction
+        this.cache = new LinkedHashMap<>(capacity, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, DNSEntry> eldest) {
+                return size() > DNSCache.this.capacity;
+            }
+        };
+
+        // Start cleaner every second
+        cleaner.scheduleAtFixedRate(this::removeExpiredEntries, 1, 1, TimeUnit.SECONDS);
+    }
+
+    private void removeExpiredEntries() {
+        synchronized (cache) {
+            Iterator<Map.Entry<String, DNSEntry>> it = cache.entrySet().iterator();
+            while (it.hasNext()) {
+                DNSEntry entry = it.next().getValue();
+                if (entry.isExpired()) it.remove();
+            }
+        }
+    }
+
+    // Simulate upstream DNS query
+    private String queryUpstreamDNS(String domain) {
+        try { Thread.sleep(50); } catch (InterruptedException e) {}
+        // Random IP for simulation
+        return "172.217." + (new Random().nextInt(255)) + "." + (new Random().nextInt(255));
+    }
+
+    // Resolve domain
+    public String resolve(String domain, long ttlSeconds) {
+        long start = System.nanoTime();
+        DNSEntry entry;
+        synchronized (cache) {
+            entry = cache.get(domain);
+            if (entry != null && !entry.isExpired()) {
+                hits++;
+                totalLookupTime += (System.nanoTime() - start) / 1000000; // ms
+                return entry.ipAddress + " (Cache HIT)";
+            } else {
+                if (entry != null) cache.remove(domain); // expired
+                misses++;
+            }
+        }
+
+        // Cache MISS → query upstream
+        String ip = queryUpstreamDNS(domain);
+        DNSEntry newEntry = new DNSEntry(domain, ip, ttlSeconds);
+        synchronized (cache) {
+            cache.put(domain, newEntry);
+        }
+        totalLookupTime += (System.nanoTime() - start) / 1000000; // ms
+        return ip + " (Cache MISS)";
+    }
+
+    public void printCacheStats() {
+        long totalAccess = hits + misses;
+        double hitRate = totalAccess > 0 ? (hits * 100.0 / totalAccess) : 0;
+        double avgLookup = totalAccess > 0 ? (totalLookupTime * 1.0 / totalAccess) : 0;
+        System.out.printf("Hit Rate: %.2f%%, Avg Lookup Time: %.2f ms%n", hitRate, avgLookup);
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        DNSCache dnsCache = new DNSCache(5); // small cache for demo
+
+        System.out.println(dnsCache.resolve("google.com", 3)); // MISS
+        System.out.println(dnsCache.resolve("google.com", 3)); // HIT
+        System.out.println(dnsCache.resolve("openai.com", 3));  // MISS
+        Thread.sleep(4000); // wait for TTL expiry
+        System.out.println(dnsCache.resolve("google.com", 3)); // EXPIRED → MISS
+
+        dnsCache.printCacheStats();
+    }
+}

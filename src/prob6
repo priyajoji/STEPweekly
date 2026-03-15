@@ -1,0 +1,90 @@
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+class TokenBucket {
+    private final int maxTokens;
+    private final double refillRatePerSecond;
+    private double tokens;
+    private long lastRefillTimestamp;
+
+    public TokenBucket(int maxTokens, double refillRatePerSecond) {
+        this.maxTokens = maxTokens;
+        this.refillRatePerSecond = refillRatePerSecond;
+        this.tokens = maxTokens;
+        this.lastRefillTimestamp = System.nanoTime();
+    }
+
+    // Thread-safe token consumption
+    public synchronized boolean tryConsume(int requestedTokens) {
+        refillTokens();
+        if (tokens >= requestedTokens) {
+            tokens -= requestedTokens;
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    private void refillTokens() {
+        long now = System.nanoTime();
+        double secondsPassed = (now - lastRefillTimestamp) / 1e9;
+        double refill = secondsPassed * refillRatePerSecond;
+        if (refill > 0) {
+            tokens = Math.min(maxTokens, tokens + refill);
+            lastRefillTimestamp = now;
+        }
+    }
+
+    public synchronized int getAvailableTokens() {
+        refillTokens();
+        return (int) tokens;
+    }
+
+    public int getMaxTokens() {
+        return maxTokens;
+    }
+}
+
+public class prob6 {
+    private final ConcurrentHashMap<String, TokenBucket> clientBuckets = new ConcurrentHashMap<>();
+    private final int maxTokens;
+    private final double refillRatePerSecond;
+
+    public RateLimiter(int maxTokens, double refillRatePerHour) {
+        this.maxTokens = maxTokens;
+        this.refillRatePerSecond = refillRatePerHour / 3600.0; // per second
+    }
+
+    public String checkRateLimit(String clientId) {
+        TokenBucket bucket = clientBuckets.computeIfAbsent(clientId,
+                k -> new TokenBucket(maxTokens, refillRatePerSecond));
+
+        if (bucket.tryConsume(1)) {
+            int remaining = bucket.getAvailableTokens();
+            return "Allowed (" + remaining + " requests remaining)";
+        } else {
+            return "Denied (0 requests remaining, retry later)";
+        }
+    }
+
+    public String getRateLimitStatus(String clientId) {
+        TokenBucket bucket = clientBuckets.get(clientId);
+        if (bucket == null) return "Client not found";
+        return String.format("{used: %d, limit: %d}", 
+                maxTokens - bucket.getAvailableTokens(), bucket.getMaxTokens());
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        RateLimiter limiter = new RateLimiter(1000, 1000); // 1000 requests/hour
+
+        String clientId = "abc123";
+
+        // Simulate requests
+        for (int i = 0; i < 5; i++) {
+            System.out.println(limiter.checkRateLimit(clientId));
+            Thread.sleep(10); // simulate short delay
+        }
+
+        System.out.println(limiter.getRateLimitStatus(clientId));
+    }
+}

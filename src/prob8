@@ -1,0 +1,126 @@
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.*;
+
+class ParkingSpot {
+    enum Status { EMPTY, OCCUPIED, DELETED }
+
+    String licensePlate;
+    LocalDateTime entryTime;
+    Status status;
+
+    public ParkingSpot() {
+        this.status = Status.EMPTY;
+    }
+}
+
+public class prob8 {
+    private final ParkingSpot[] spots;
+    private final int capacity;
+    private int totalProbes = 0;
+    private int parkedVehicles = 0;
+    private final Map<String, Integer> vehicleSpotMap = new HashMap<>();
+    private final Map<Integer, LocalDateTime> exitLog = new HashMap<>();
+    private final Map<Integer, LocalDateTime> entryLog = new HashMap<>();
+
+    public ParkingLot(int capacity) {
+        this.capacity = capacity;
+        spots = new ParkingSpot[capacity];
+        for (int i = 0; i < capacity; i++) spots[i] = new ParkingSpot();
+    }
+
+    // Simple hash function for license plate
+    private int hash(String licensePlate) {
+        int hash = 0;
+        for (char c : licensePlate.toCharArray()) hash = (hash * 31 + c) % capacity;
+        return hash;
+    }
+
+    // Park vehicle using linear probing
+    public String parkVehicle(String licensePlate) {
+        int hash = hash(licensePlate);
+        int probes = 0;
+        int spotIndex = hash;
+
+        while (spots[spotIndex].status == ParkingSpot.Status.OCCUPIED) {
+            probes++;
+            spotIndex = (spotIndex + 1) % capacity;
+            if (probes >= capacity) return "Parking lot full!";
+        }
+
+        spots[spotIndex].licensePlate = licensePlate;
+        spots[spotIndex].status = ParkingSpot.Status.OCCUPIED;
+        spots[spotIndex].entryTime = LocalDateTime.now();
+        vehicleSpotMap.put(licensePlate, spotIndex);
+        entryLog.put(spotIndex, spots[spotIndex].entryTime);
+
+        totalProbes += probes;
+        parkedVehicles++;
+
+        return String.format("Assigned spot #%d (%d probes)", spotIndex, probes);
+    }
+
+    // Exit vehicle, calculate duration and fee
+    public String exitVehicle(String licensePlate) {
+        Integer spotIndex = vehicleSpotMap.get(licensePlate);
+        if (spotIndex == null) return "Vehicle not found!";
+
+        ParkingSpot spot = spots[spotIndex];
+        LocalDateTime exitTime = LocalDateTime.now();
+        Duration duration = Duration.between(spot.entryTime, exitTime);
+        double fee = calculateFee(duration);
+
+        spot.status = ParkingSpot.Status.DELETED;
+        spot.licensePlate = null;
+        spot.entryTime = null;
+
+        parkedVehicles--;
+        exitLog.put(spotIndex, exitTime);
+
+        return String.format("Spot #%d freed, Duration: %d h %d m, Fee: $%.2f",
+                spotIndex, duration.toHours(), duration.toMinutesPart(), fee);
+    }
+
+    private double calculateFee(Duration duration) {
+        double hourlyRate = 5.0; // $5 per hour
+        double hours = duration.toMinutes() / 60.0;
+        return Math.ceil(hours) * hourlyRate;
+    }
+
+    public String getStatistics() {
+        double occupancy = (parkedVehicles * 100.0 / capacity);
+        double avgProbes = parkedVehicles > 0 ? totalProbes * 1.0 / parkedVehicles : 0;
+        String peakHour = calculatePeakHour();
+
+        return String.format("Occupancy: %.1f%%, Avg Probes: %.2f, Peak Hour: %s",
+                occupancy, avgProbes, peakHour);
+    }
+
+    // Simple peak hour calculation based on entry times
+    private String calculatePeakHour() {
+        Map<Integer, Integer> hourCount = new HashMap<>();
+        for (LocalDateTime time : entryLog.values()) {
+            int hour = time.getHour();
+            hourCount.put(hour, hourCount.getOrDefault(hour, 0) + 1);
+        }
+        int peakHour = hourCount.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey).orElse(-1);
+        return peakHour >= 0 ? peakHour + ":00-" + (peakHour+1) + ":00" : "N/A";
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        ParkingLot lot = new ParkingLot(500);
+
+        System.out.println(lot.parkVehicle("ABC-1234"));
+        Thread.sleep(1000);
+        System.out.println(lot.parkVehicle("ABC-1235"));
+        Thread.sleep(1000);
+        System.out.println(lot.parkVehicle("XYZ-9999"));
+
+        Thread.sleep(2000);
+        System.out.println(lot.exitVehicle("ABC-1234"));
+
+        System.out.println(lot.getStatistics());
+    }
+}

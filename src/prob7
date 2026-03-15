@@ -1,0 +1,123 @@
+import java.util.*;
+
+// Trie Node
+class TrieNode {
+    Map<Character, TrieNode> children = new HashMap<>();
+    boolean isEnd;
+    String query;
+    int frequency;
+}
+
+public class prob7 {
+
+    private final TrieNode root;
+    private final int TOP_K = 10;
+
+    public AutocompleteSystem() {
+        root = new TrieNode();
+    }
+
+    // Insert or update a query
+    public void insertQuery(String query, int freq) {
+        TrieNode node = root;
+        for (char c : query.toLowerCase().toCharArray()) {
+            node = node.children.computeIfAbsent(c, k -> new TrieNode());
+        }
+        node.isEnd = true;
+        node.query = query;
+        node.frequency = node.frequency + freq; // increment frequency
+    }
+
+    // Top K suggestions for a prefix
+    public List<String> getSuggestions(String prefix) {
+        TrieNode node = root;
+        for (char c : prefix.toLowerCase().toCharArray()) {
+            node = node.children.get(c);
+            if (node == null) return Collections.emptyList();
+        }
+
+        // Min-heap to maintain top K by frequency
+        PriorityQueue<TrieNode> heap = new PriorityQueue<>(Comparator.comparingInt(n -> n.frequency));
+        dfs(node, heap);
+
+        List<String> suggestions = new ArrayList<>();
+        while (!heap.isEmpty()) suggestions.add(heap.poll().query);
+        Collections.reverse(suggestions); // highest frequency first
+        return suggestions;
+    }
+
+    // Depth-first search to collect top K queries
+    private void dfs(TrieNode node, PriorityQueue<TrieNode> heap) {
+        if (node.isEnd) {
+            heap.offer(node);
+            if (heap.size() > TOP_K) heap.poll();
+        }
+        for (TrieNode child : node.children.values()) {
+            dfs(child, heap);
+        }
+    }
+
+    // Simple typo tolerance using edit distance 1 (insert/delete/replace)
+    public List<String> getSuggestionsWithTypos(String prefix) {
+        Set<String> candidates = new HashSet<>(getSuggestions(prefix));
+        char[] alphabet = "abcdefghijklmnopqrstuvwxyz".toCharArray();
+
+        for (int i = 0; i <= prefix.length(); i++) {
+            for (char c : alphabet) {
+                StringBuilder sb = new StringBuilder(prefix);
+                sb.insert(i, c); // insertion
+                candidates.addAll(getSuggestions(sb.toString()));
+
+                if (i < prefix.length()) {
+                    sb = new StringBuilder(prefix);
+                    sb.setCharAt(i, c); // replacement
+                    candidates.addAll(getSuggestions(sb.toString()));
+                }
+            }
+        }
+
+        // Return top K by frequency
+        PriorityQueue<Map.Entry<String, Integer>> heap = new PriorityQueue<>(Map.Entry.comparingByValue());
+        Map<String, Integer> freqMap = new HashMap<>();
+        for (String q : candidates) {
+            freqMap.put(q, getFrequency(q));
+        }
+
+        for (Map.Entry<String, Integer> entry : freqMap.entrySet()) {
+            heap.offer(entry);
+            if (heap.size() > TOP_K) heap.poll();
+        }
+
+        List<String> result = new ArrayList<>();
+        while (!heap.isEmpty()) result.add(heap.poll().getKey());
+        Collections.reverse(result);
+        return result;
+    }
+
+    // Get frequency of a query
+    public int getFrequency(String query) {
+        TrieNode node = root;
+        for (char c : query.toLowerCase().toCharArray()) {
+            node = node.children.get(c);
+            if (node == null) return 0;
+        }
+        return node.isEnd ? node.frequency : 0;
+    }
+
+    public static void main(String[] args) {
+        AutocompleteSystem ac = new AutocompleteSystem();
+
+        ac.insertQuery("java tutorial", 1234567);
+        ac.insertQuery("javascript", 987654);
+        ac.insertQuery("java download", 456789);
+        ac.insertQuery("java 21 features", 1);
+
+        System.out.println(ac.getSuggestions("jav"));
+        ac.insertQuery("java 21 features", 1); // update frequency
+        ac.insertQuery("java 21 features", 1);
+
+        System.out.println("Frequency of 'java 21 features': " + ac.getFrequency("java 21 features"));
+
+        System.out.println("Suggestions with typos for 'jav': " + ac.getSuggestionsWithTypos("jav"));
+    }
+}
